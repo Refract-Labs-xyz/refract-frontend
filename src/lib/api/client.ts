@@ -15,97 +15,58 @@ export const API_BASE_URL = env.NEXT_PUBLIC_API_URL;
 export const DATA_SOURCE = getDataSource();
 
 export class ApiError extends Error {
-  status?: number;
-  code?: string;
-  cause?: unknown;
-
   constructor(
     message: string,
-    options: { status?: number; code?: string; cause?: unknown } = {},
+    public status: number,
+    public details?: unknown,
+    public code?: string
   ) {
     super(message);
-    this.name = 'ApiError';
-    this.status = options.status;
-    this.code = options.code;
-    this.cause = options.cause;
+    this.name = "ApiError";
   }
 }
 
-export interface RequestOptions extends RequestInit {
-  baseUrl?: string;
+export class ApiUnreachableError extends Error {
+  constructor(cause: unknown) {
+    super("Refract API is unreachable");
+    this.name = "ApiUnreachableError";
+    this.cause = cause;
+  }
 }
 
-const DEFAULT_BASE_URL = '/api';
+interface RequestOptions {
+  method?: "GET" | "POST";
+  body?: unknown;
+  signal?: AbortSignal;
+  idempotencyKey?: string;
+}
 
-async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { baseUrl = DEFAULT_BASE_URL, headers, ...rest } = options;
-  const url = `${baseUrl}${path}`;
+export async function apiRequest<T>(path: string, opts: RequestOptions = {}): Promise<T> {
+  return request<T>(`${API_BASE_URL}${path}`, opts);
+}
 
-  let response: Response;
+export async function request<T>(url: string, opts: RequestOptions = {}): Promise<T> {
+  let res: Response;
   try {
-    response = await fetch(url, {
-      ...rest,
+    res = await fetch(url, {
+      method: opts.method ?? "GET",
       headers: {
-        'Content-Type': 'application/json',
-        ...headers,
+        ...(opts.body !== undefined ? { "Content-Type": "application/json" } : {}),
+        ...(opts.idempotencyKey ? { "Idempotency-Key": opts.idempotencyKey } : {}),
       },
+      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+      signal: opts.signal,
     });
-  } catch (cause) {
-    throw new ApiError(
-      `Network request to ${url} failed`,
-      { code: 'NETWORK_ERROR', cause },
-    );
+  } catch (err) {
+    throw new ApiUnreachableError(err);
   }
+
+  const isJson = res.headers.get("content-type")?.includes("application/json");
+  const payload = isJson ? await res.json().catch(() => null) : null;
+
+  if (!res.ok) {
+    const message = payload?.message ?? payload?.error ?? res.statusText;
+    throw new ApiError(message, res.status, payload, payload?.code);
+  }
+  return payload as T;
 }
-
-  if (!response.ok) {
-    let message = `Request to ${url} failed with status ${response.status}`;
-    let code: string | undefined;
-    try {
-      const body = await response.json();
-      if (body && typeof body === 'object') {
-        if (typeof body.message === 'string') message = body.message;
-        if (typeof body.code === 'string') code = body.code;
-      }
-    } catch {
-      // Ignore body parse failures; keep the human-readable default message.
-    }
-    throw new ApiError(message, { status: response.status, code });
-  }
-
-  if (response.status === 204) {
-    return undefined as T;
-  }
-
-  try {
-    return (await response.json()) as T;
-  } catch (cause) {
-    throw new ApiError(
-      `Failed to parse response from ${url}`,
-      { status: response.status, code: 'PARSE_ERROR', cause },
-    );
-  }
-}
-
-export const apiClient = {
-  get<T>(path: string, options?: RequestOptions): Promise<T> {
-    return request<T>(path, { ...options, method: 'GET' });
-  },
-  post<T>(path: string, body?: unknown, options?: RequestOptions): Promise<T> {
-    return request<T>(path, {
-      ...options,
-      method: 'POST',
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-  },
-  put<T>(path: string, body?: unknown, options?: RequestOptions): Promise<T> {
-    return request<T>(path, {
-      ...options,
-      method: 'PUT',
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-  },
-  delete<T>(path: string, options?: RequestOptions): Promise<T> {
-    return request<T>(path, { ...options, method: 'DELETE' });
-  },
-};

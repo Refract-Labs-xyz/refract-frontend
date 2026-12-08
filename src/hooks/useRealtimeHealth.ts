@@ -1,51 +1,37 @@
-import { useEffect, useRef, useState } from 'react';
+"use client";
 
-export type RealtimeHealth = 'connecting' | 'healthy' | 'degraded' | 'offline';
+import { useEffect, useState } from "react";
 
-export interface UseRealtimeHealthOptions {
-  /** Milliseconds without a frame/heartbeat before the connection is considered degraded. */
-  degradedAfterMs?: number;
-  /** Milliseconds without a frame/heartbeat before the connection is considered offline. */
-  offlineAfterMs?: number;
-}
+import {
+  realtimeHealth,
+  RealtimeStatus,
+  type RealtimeHealthSnapshot,
+} from "../lib/realtime/health";
 
-const DEFAULT_DEGRADED_AFTER_MS = 15_000;
-const DEFAULT_OFFLINE_AFTER_MS = 45_000;
+export { RealtimeStatus };
+export type { RealtimeHealthSnapshot };
 
 /**
- * Tracks realtime connection health based on the last observed frame or heartbeat.
- *
- * The hook reports `connecting` until the first frame/heartbeat is observed, then
- * transitions to `healthy`, `degraded`, or `offline` based on elapsed time.
+ * Subscribe to realtime connection health. Backed by the observable
+ * `realtimeHealth` store so React re-renders on transitions rather than
+ * polling. `lastMessageAgeMs` is derived at read time from `lastMessageAt`.
  */
-export function useRealtimeHealth(
-  options: UseRealtimeHealthOptions = {},
-): RealtimeHealth {
-  const {
-    degradedAfterMs = DEFAULT_DEGRADED_AFTER_MS,
-    offlineAfterMs = DEFAULT_OFFLINE_AFTER_MS,
-  } = options;
-
-  const [health, setHealth] = useState<RealtimeHealth>('connecting');
-  const lastSeenRef = useRef<number | null>(null);
+export function useRealtimeHealth(): RealtimeHealthSnapshot {
+  const [snapshot, setSnapshot] = useState<RealtimeHealthSnapshot>(() =>
+    realtimeHealth.getSnapshot(),
+  );
 
   useEffect(() => {
-    const evaluate = () => {
-      const lastSeen = lastSeenRef.current;
-      if (lastSeen === null) {
-        setHealth('connecting');
-        return;
-      }
+    const unsubscribe = realtimeHealth.subscribe((event) => {
+      setSnapshot(event.snapshot);
+    });
+    // Sync in case the store changed between render and subscription.
+    setSnapshot(realtimeHealth.getSnapshot());
+    return unsubscribe;
+  }, []);
 
-      const elapsed = Date.now() - lastSeen;
-      if (elapsed >= offlineAfterMs) {
-        setHealth('offline');
-      } else if (elapsed >= degradedAfterMs) {
-        setHealth('degraded');
-      } else {
-        setHealth('healthy');
-      }
-    };
+  const lastMessageAgeMs =
+    snapshot.lastMessageAt === null ? null : Date.now() - snapshot.lastMessageAt;
 
   return { ...snapshot, lastMessageAgeMs };
 }
