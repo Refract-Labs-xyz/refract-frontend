@@ -34,7 +34,7 @@ this policy.
 ## Quick start
 
 ```bash
-npm install
+npm ci
 npm run dev      # http://localhost:3000
 ```
 
@@ -45,8 +45,9 @@ WebSocket instead of polling. Realtime is **off by default** and gated behind
 feature flags (`public/flags.json`); when it is disabled, unavailable, or the
 connection drops, the app transparently falls back to the REST path — so the
 REST API remains the source of truth. See
-[`docs/realtime/`](./docs/realtime/) for the topic contract, connection
-lifecycle, fallback semantics, flag matrix, and the operational runbook.
+[the realtime protocol](./docs/realtime-protocol.md) for topics and message formats,
+[the rollout guide](./docs/realtime-rollout.md) for flags and fallback behavior,
+and [the runbook](./docs/realtime-runbook.md) for operational recovery.
 
 Other environment variables:
 
@@ -80,6 +81,9 @@ fails fast with a message naming the variable and what was expected. Read env th
 | `npm start`         | Serve the production build |
 | `npm run lint`      | `next lint`                |
 | `npm run typecheck` | `tsc --noEmit`             |
+| `npm test`          | Run the Vitest suite       |
+| `npm run test:coverage` | Run Vitest with coverage |
+| `npm run check:realtime-types` | Verify generated realtime types |
 
 ## Monitoring
 
